@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>従業員入退管理システム</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Hiragino Sans', 'Yu Gothic', sans-serif; background: #f0f4f8; min-height: 100vh; padding: 16px; }
+    .header { background: #1e3a5f; color: #fff; padding: 16px 20px; border-radius: 10px; margin-bottom: 16px; }
+    .header h1 { font-size: 18px; }
+    .header p { font-size: 12px; opacity: 0.7; margin-top: 4px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+    .tab { padding: 8px 16px; border-radius: 20px; border: none; cursor: pointer; font-size: 14px; background: #fff; color: #555; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .tab.active { background: #1e3a5f; color: #fff; font-weight: bold; }
+    .card { background: #fff; border-radius: 10px; padding: 20px; margin-bottom: 12px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+    .card h2 { font-size: 16px; color: #1e3a5f; margin-bottom: 16px; }
+    label { display: block; margin-bottom: 6px; font-size: 13px; color: #555; font-weight: bold; }
+    input, select { width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #ddd; font-size: 14px; margin-bottom: 12px; background: #fff; }
+    .btn { background: #1e3a5f; color: #fff; border: none; padding: 12px 20px; border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer; width: 100%; }
+    .btn-red { background: #c62828; width: auto; padding: 8px 14px; color: #fff; border: none; border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer; }
+    .msg { background: #e8f5e9; color: #2e7d32; padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; font-size: 14px; display: none; }
+    .emp-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #f0f0f0; }
+    .badge { color: #fff; padding: 3px 8px; border-radius: 12px; font-size: 12px; }
+    .badge-blue { background: #1565c0; }
+    .badge-purple { background: #6a1b9a; }
+    .id-badge { background: #e3f2fd; color: #1565c0; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-family: monospace; }
+    .log-row { padding: 10px 0; border-bottom: 1px solid #f5f5f5; font-size: 13px; }
+    .log-time { color: #999; font-size: 11px; margin-bottom: 2px; }
+    .action-in { color: #1565c0; font-weight: bold; }
+    .action-out { color: #c62828; font-weight: bold; }
+    .empty { text-align: center; color: #aaa; padding: 30px 0; font-size: 14px; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+  </style>
+</head>
+<body>
+
+<div class="header">
+  <h1>🏪 従業員入退管理システム</h1>
+  <p id="count">在館中: 0名</p>
+</div>
+
+<div id="msg" class="msg"></div>
+
+<div class="tabs">
+  <button class="tab active" onclick="switchTab('register')">📋 登録</button>
+  <button class="tab" onclick="switchTab('checkout')">🚪 退店</button>
+  <button class="tab" onclick="switchTab('roster')">👥 名簿</button>
+  <button class="tab" onclick="switchTab('history')">📜 履歴</button>
+</div>
+
+<!-- 登録 -->
+<div id="panel-register" class="panel card active">
+  <h2>入館証発行・登録</h2>
+  <label>氏名</label>
+  <input id="inp-name" type="text" placeholder="例：山田 太郎">
+  <label>区分</label>
+  <select id="inp-type">
+    <option>社員</option>
+    <option>アルバイト</option>
+  </select>
+  <label>採用日</label>
+  <input id="inp-date" type="date">
+  <button class="btn" onclick="register()">入館証を発行して登録</button>
+</div>
+
+<!-- 退店 -->
+<div id="panel-checkout" class="panel card">
+  <h2>退店登録</h2>
+  <div id="checkout-list"></div>
+</div>
+
+<!-- 名簿 -->
+<div id="panel-roster" class="panel card">
+  <h2>在籍名簿</h2>
+  <input id="search" type="text" placeholder="氏名・区分・IDで検索" oninput="renderRoster()">
+  <div id="roster-list"></div>
+</div>
+
+<!-- 履歴 -->
+<div id="panel-history" class="panel card">
+  <h2>入退館履歴</h2>
+  <div id="history-list"></div>
+</div>
+
+<script>
+  // データ読み込み
+  let employees = JSON.parse(localStorage.getItem('employees') || '[]');
+  let logs = JSON.parse(localStorage.getItem('logs') || '[]');
+
+  function save() {
+    localStorage.setItem('employees', JSON.stringify(employees));
+    localStorage.setItem('logs', JSON.stringify(logs));
+  }
+
+  function now() {
+    return new Date().toLocaleString('ja-JP');
+  }
+
+  function generateId() {
+    return 'ID-' + (Math.floor(Math.random() * 90000) + 10000);
+  }
+
+  function showMsg(text) {
+    const el = document.getElementById('msg');
+    el.textContent = '✅ ' + text;
+    el.style.display = 'block';
+    setTimeout(() => el.style.display = 'none', 3000);
+  }
+
+  function updateCount() {
+    const active = employees.filter(e => e.status === '在館').length;
+    document.getElementById('count').textContent = '在館中: ' + active + '名';
+  }
+
+  function switchTab(name) {
+    document.querySelectorAll('.tab').forEach((t, i) => {
+      const names = ['register','checkout','roster','history'];
+      t.classList.toggle('active', names[i] === name);
+    });
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    document.getElementById('panel-' + name).classList.add('active');
+    if (name === 'checkout') renderCheckout();
+    if (name === 'roster') renderRoster();
+    if (name === 'history') renderHistory();
+  }
+
+  function register() {
+    const name = document.getElementById('inp-name').value.trim();
+    const type = document.getElementById('inp-type').value;
+    const date = document.getElementById('inp-date').value;
+    if (!name || !date) return showMsg('氏名と採用日を入力してください');
+    const id = generateId();
+    employees.push({ id, name, type, date, status: '在館' });
+    logs.unshift({ time: now(), name, type, id, action: '入館' });
+    save();
+    document.getElementById('inp-name').value = '';
+    document.getElementById('inp-date').value = '';
+    updateCount();
+    showMsg(name + ' さんの入館証を発行しました（' + id + '）');
+  }
+
+  function checkout(id) {
+    const emp = employees.find(e => e.id === id);
+    employees = employees.filter(e => e.id !== id);
+    logs.unshift({ time: now(), name: emp.name, type: emp.type, id: emp.id, action: '退館' });
+    save();
+    updateCount();
+    showMsg(emp.name + ' さんの退店登録をしました');
+    renderCheckout();
+  }
+
+  function badgeClass(type) {
+    return type === '社員' ? 'badge badge-blue' : 'badge badge-purple';
+  }
+
+  function renderCheckout() {
+    const active = employees.filter(e => e.status === '在館');
+    const el = document.getElementById('checkout-list');
+    if (active.length === 0) { el.innerHTML = '<p class="empty">現在の在館者はいません</p>'; return; }
+    el.innerHTML = active.map(emp => `
+      <div class="emp-row">
+        <div>
+          <div style="font-weight:bold;margin-bottom:4px">${emp.name}</div>
+          <span class="${badgeClass(emp.type)}">${emp.type}</span>
+          <span class="id-badge">${emp.id}</span>
+        </div>
+        <button class="btn-red" onclick="checkout('${emp.id}')">退店</button>
+      </div>
+    `).join('');
+  }
+
+  function renderRoster() {
+    const search = document.getElementById('search').value;
+    const active = employees.filter(e => e.status === '在館');
+    const filtered = active.filter(e => e.name.includes(search) || e.type.includes(search) || e.id.includes(search));
+    const el = document.getElementById('roster-list');
+    if (filtered.length === 0) { el.innerHTML = '<p class="empty">該当者がいません</p>'; return; }
+    el.innerHTML = filtered.map(emp => `
+      <div class="emp-row">
+        <div>
+          <div style="font-weight:bold;margin-bottom:4px">${emp.name}</div>
+          <span class="${badgeClass(emp.type)}">${emp.type}</span>
+          <span class="id-badge">${emp.id}</span>
+          <div style="font-size:12px;color:#999;margin-top:4px">採用日: ${emp.date}</div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function renderHistory() {
+    const el = document.getElementById('history-list');
+    if (logs.length === 0) { el.innerHTML = '<p class="empty">履歴がありません</p>'; return; }
+    el.innerHTML = logs.map(log => `
+      <div class="log-row">
+        <div class="log-time">${log.time}</div>
+        <span class="${log.action === '入館' ? 'action-in' : 'action-out'}">${log.action}</span>
+        <strong>${log.name}</strong>
+        <span class="${badgeClass(log.type)}">${log.type}</span>
+        <span class="id-badge">${log.id}</span>
+      </div>
+    `).join('');
+  }
+
+  // 初期化
+  updateCount();
+</script>
+</body>
+</html>
